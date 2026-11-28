@@ -46,6 +46,15 @@
         "color": "red",
         "label": "CAN NHAP HANG"
       }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 430,
+      "left": 710,
+      "attrs": {
+        "volume": "0.1"
+      }
     }
   ],
   "connections": [
@@ -59,6 +68,8 @@
   ["esp:GND.1", "oled:GND", "black", []],
   ["esp:D25", "red-resistor:1", "green", []],
   ["red-resistor:2", "red-led:A", "green", []],
-  ["red-led:C", "esp:GND.1", "black", []]
+  ["red-led:C", "esp:GND.1", "black", []],
+  ["esp:D26", "buzzer:1", "green", []],
+  ["buzzer:2", "esp:GND.1", "black", []]
 ]
 }

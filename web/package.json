@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --mode mqtt",
+    "dev:local": "vite",
+    "dev:mqtt": "vite --mode mqtt",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview"

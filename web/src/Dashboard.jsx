@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity, AlertTriangle, ArrowUpRight, Bell, Check, CheckCircle2,
   Clock3, Cpu, Gauge, LayoutDashboard, LoaderCircle, Package, PackageCheck,
@@ -55,6 +55,7 @@ export default function Dashboard() {
   const [search, setSearch] = useState('')
   const [stockInput, setStockInput] = useState(42)
   const [busy, setBusy] = useState(false)
+  const stockSyncTimeout = useRef(null)
   const [notice, setNotice] = useState('')
   const [configOpen, setConfigOpen] = useState(false)
   const [draft, setDraft] = useState(PREVIEW_TRAY)
@@ -86,6 +87,7 @@ export default function Dashboard() {
       active = false
       window.clearInterval(poll)
       window.removeEventListener('inventory:refresh', refreshEvent)
+      if (stockSyncTimeout.current) window.clearTimeout(stockSyncTimeout.current)
     }
   }, [])
 
@@ -115,6 +117,17 @@ export default function Dashboard() {
     } finally {
       setBusy(false)
     }
+  }
+
+  function handleStockChange(stockPercent) {
+    setStockInput(stockPercent)
+    if (apiMode !== 'integrated') return
+
+    if (stockSyncTimeout.current) window.clearTimeout(stockSyncTimeout.current)
+    stockSyncTimeout.current = window.setTimeout(() => {
+      stockSyncTimeout.current = null
+      simulate({ stockPercent })
+    }, 300)
   }
 
   async function saveConfig(event) {
@@ -207,7 +220,7 @@ export default function Dashboard() {
             <CircuitLab
               tray={selected}
               stockPercent={stockInput}
-              onStockChange={setStockInput}
+              onStockChange={handleStockChange}
               onSend={simulate}
               busy={busy}
               notice={notice}
@@ -252,7 +265,7 @@ export default function Dashboard() {
               <section className="panel simulation-panel">
                 <div className="panel-heading simulation-heading"><div className="simulation-title-wrap"><div className="simulation-icon"><Activity size={18} /></div><div><div className="section-kicker">SIMULATION / PROTOTYPE</div><h2>Phòng thử kịch bản</h2></div></div><span className="simulation-mode"><span />{apiMode === 'local-simulation' ? 'Local API · RAM' : 'MQTT simulator'}</span></div>
                 <div className="simulation-body">
-                  <div className="sim-control"><div className="sim-label-row"><label htmlFor="stock-level">Mức tồn giả lập</label><strong>{number(stockInput)}<small>%</small></strong></div><input id="stock-level" className="stock-slider" type="range" min="0" max="100" value={stockInput} onChange={(event) => setStockInput(Number(event.target.value))} style={{ '--range-value': `${stockInput}%` }} /><div className="range-labels"><span>0% · Hết hàng</span><span>100% · Đầy khay</span></div><div className="quick-scenarios"><button type="button" onClick={() => setStockInput(10)} className="quick-chip critical-chip">Thiếu hàng · 10%</button><button type="button" onClick={() => setStockInput(62)} className="quick-chip">Bình thường · 62%</button></div></div>
+                  <div className="sim-control"><div className="sim-label-row"><label htmlFor="stock-level">Mức tồn giả lập</label><strong>{number(stockInput)}<small>%</small></strong></div><input id="stock-level" className="stock-slider" type="range" min="0" max="100" value={stockInput} onChange={(event) => handleStockChange(Number(event.target.value))} style={{ '--range-value': `${stockInput}%` }} /><div className="range-labels"><span>0% · Hết hàng</span><span>100% · Đầy khay</span></div><div className="quick-scenarios"><button type="button" onClick={() => handleStockChange(10)} className="quick-chip critical-chip">Thiếu hàng · 10%</button><button type="button" onClick={() => handleStockChange(62)} className="quick-chip">Bình thường · 62%</button></div></div>
                   <div className="sim-divider" /><div className="sim-actions"><div className="actuator-preview"><div className={`led-indicator ${stockInput < 15 ? 'blinking' : ''}`} /><div><span>ĐẦU RA LED</span><strong>{stockInput < 15 ? 'Đang nhấp nháy' : 'Tắt'}</strong></div><div className="oled-mini"><span>OLED</span><strong>{number(Math.round((selected.maxCapacityUnits || 200) * stockInput / 100))} pcs</strong></div></div><button className="button button-dark" type="button" disabled={busy} onClick={() => simulate({ stockPercent: stockInput })}>{busy ? <LoaderCircle className="spin" size={16} /> : <Radio size={16} />} Gửi telemetry</button></div>
                   <div className="abnormal-row"><span><AlertTriangle size={14} /> Kịch bản bất thường</span><button type="button" className="abnormal-button" onClick={() => simulate({ sensorValid: false })}><Gauge size={14} /> Lỗi cảm biến</button><button type="button" className="abnormal-button" onClick={() => simulate({ stockPercent: stockInput, online: false })}><WifiOff size={14} /> Mất kết nối</button><button type="button" className="abnormal-button recover" onClick={() => { setStockInput(62); simulate({ stockPercent: 62, online: true }) }}><RefreshCw size={14} /> Khôi phục</button></div>
                   {notice && <div className={`notice ${apiState === 'online' ? 'notice-success' : 'notice-warning'}`} role="status">{apiState === 'online' ? <CheckCircle2 size={15} /> : <CircleHelpIcon />} {notice}</div>}

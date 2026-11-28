@@ -18,6 +18,7 @@ Tắt nguồn trước khi nối. Tất cả module dùng chung GND. ESP32 GPIO 
 | OLED I2C | SDA | GPIO21 | Khớp `OLED_SDA_PIN` |
 | OLED I2C | SCL | GPIO22 | Khớp `OLED_SCL_PIN` |
 | LED đỏ báo | GPIO25 | LED rời, GPIO25 → điện trở 220–330 ohm → anode LED; cathode → GND | GPIO25 là mặc định trong firmware mẫu. Xác nhận pin thực tế theo board; LED tích hợp trên DevKit thường không phải màu đỏ |
+| Còi piezo thụ động | `+` / chân tín hiệu | GPIO26 | Cực `-` nối GND. Kêu bíp 2 kHz theo nhịp 200 ms bật / 800 ms tắt khi cảnh báo tồn thấp; GPIO26 khớp `ALERT_BUZZER_PIN` |
 
 OLED được chọn trong firmware là SSD1306 128x64 hardware I2C. Nếu module là SH1106, giao tiếp SPI hoặc địa chỉ I2C khác, phải đổi driver/địa chỉ tương ứng trước khi build.
 
@@ -52,7 +53,7 @@ Cảnh báo `HX711_CALIBRATION_FACTOR=1.0` mặc định chỉ giúp project bui
 ## Kiểm tra trước khi dùng
 
 - Thử rỗng, tải chuẩn, mức trên/dưới 15%, và tải tối đa; ghi sai số đo.
-- Kiểm tra OLED hiển thị số chiếc/tỷ lệ và LED nháy khi xuống ngưỡng; xác nhận LED tắt khi phục hồi trên 20%.
+- Kiểm tra OLED hiển thị số chiếc/tỷ lệ, LED nháy và còi bíp khi xuống ngưỡng; xác nhận LED và còi tắt khi tồn phục hồi đạt 20%.
 - Chỉ dùng mỗi khay cho một SKU có khối lượng đơn chiếc tương đối đồng nhất. `itemMassGrams` và sức chứa phải được cấu hình cho SKU đó.
 - Kiểm tra `deviceId` duy nhất, `configVersion` và config ACK trên MQTT; thay đổi config qua API/web app và xác nhận thiết bị nhận cấu hình.
 

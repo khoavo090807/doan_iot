@@ -1,6 +1,6 @@
 # Kệ hàng thông minh RACK/30
 
-Nguyên mẫu giám sát tồn kho linh kiện theo khối lượng. ESP32 đọc loadcell/HX711, hiển thị OLED và cảnh báo LED; MQTT nối thiết bị với Node-RED, Home Assistant và web app quản lý.
+Nguyên mẫu giám sát tồn kho linh kiện theo khối lượng. ESP32 đọc loadcell/HX711, hiển thị OLED và cảnh báo bằng LED/còi khi tồn thấp; MQTT nối thiết bị với Node-RED, Home Assistant và web app quản lý.
 
 > Số chiếc là ước tính theo khối lượng trung bình đã hiệu chuẩn. Mỗi khay cần chứa một SKU đồng nhất. Chế độ local simulation không cần ESP32 nhưng không thay thế kiểm thử MQTT trên broker thật.
 
@@ -12,7 +12,7 @@ Nguyên mẫu giám sát tồn kho linh kiện theo khối lượng. ESP32 đọ
 - Đã có cấu hình Compose cho Mosquitto, Node-RED và Home Assistant.
 - Firmware đang mặc định cấu hình cho ESP32 DevKit (`esp32dev`) với pin mẫu; phải hiệu chuẩn/chỉnh đúng board trước khi nạp.
 - Firmware có lệnh Serial `tare`, `calibrate <grams>`, `read`, `help`; hướng dẫn đấu dây/hiệu chuẩn ở [docs/hardware-setup.md](docs/hardware-setup.md).
-- Có Wokwi diagram + firmware profile riêng để quan sát ESP32/HX711/OLED/LED không cần phần cứng; xem [docs/wokwi-simulation.md](docs/wokwi-simulation.md).
+- Có Wokwi diagram + firmware profile riêng để quan sát ESP32/HX711/OLED/LED/còi không cần phần cứng; xem [docs/wokwi-simulation.md](docs/wokwi-simulation.md).
 - Kiểm tra phần mềm gần nhất: 9/9 unit tests, React lint/build và `pio run` cho `esp32dev` đều pass.
 - Docker stack đã chạy E2E: Mosquitto healthy, Node-RED healthy và Home Assistant MQTT integration connected.
 
@@ -26,11 +26,11 @@ npm install
 npm run dev
 ```
 
-Mở URL Vite in ra, thường là `http://localhost:5173/app/`. Trong dev server, API mô phỏng chạy trong bộ nhớ và dùng chung logic nghiệp vụ; dữ liệu mất khi tắt server và **không đi qua MQTT**. Dùng Compose để trình diễn luồng MQTT/Node-RED.
+Khởi động Docker Compose trước để Node-RED và Mosquitto sẵn sàng. Mở URL Vite in ra, thường là `http://localhost:5173/app/`; chế độ mặc định proxy API qua Node-RED và gửi thanh chỉnh mức tồn tới Wokwi. Nếu muốn mô phỏng nội bộ không cần Docker/MQTT, dùng `npm run dev:local`; dữ liệu ở chế độ này chỉ nằm trong bộ nhớ và mất khi tắt server.
 
 ## Mở mạch mô phỏng Wokwi
 
-Wokwi Simulator extension (`wokwi.wokwi-vscode`) mô phỏng ESP32 DevKit, HX711 có thể chỉnh tải, OLED và LED đỏ:
+Wokwi Simulator extension (`wokwi.wokwi-vscode`) mô phỏng ESP32 DevKit, HX711 có thể chỉnh tải, OLED, LED đỏ và còi cảnh báo:
 
 ```powershell
 & 'C:\Users\as\AppData\Local\Programs\Python\Python314\Scripts\pio.exe' run -e esp32dev_wokwi
@@ -70,7 +70,7 @@ Dịch vụ Compose chỉ bind các cổng host vào `127.0.0.1`; cấu hình Mo
 - Mở project bằng PlatformIO IDE/Core; chạy `pio run` để biên dịch, `pio device list` để xem cổng serial và `pio run -t upload` sau khi xác nhận đúng board/port.
 - Sao chép `include/secrets.example.h` thành `include/secrets.h` và điền Wi-Fi/MQTT/calibration riêng. File `include/secrets.h` bị `.gitignore`.
 - Board mặc định `esp32dev`, OLED SSD1306 128x64 I2C. Nếu module thật khác, chỉnh `platformio.ini`, loại OLED, pin và địa chỉ I2C tương ứng.
-- Pin mẫu: HX711 DT GPIO16, SCK GPIO17; OLED SDA GPIO21, SCL GPIO22; LED đỏ rời GPIO25 qua điện trở 220–330 ohm. Kiểm tra pin theo board thực.
+- Pin mẫu: HX711 DT GPIO16, SCK GPIO17; OLED SDA GPIO21, SCL GPIO22; LED đỏ rời GPIO25 qua điện trở 220–330 ohm; còi piezo thụ động GPIO26. Kiểm tra pin theo board thực.
 - Mỗi lần khởi động firmware tự tare HX711; để khay rỗng trong lúc khởi động. Firmware giả định tare là khối lượng khay rỗng đã cấu hình và cộng cân nặng tịnh đo được thành `grossWeightGrams` gửi MQTT.
 - `HX711_CALIBRATION_FACTOR` mặc định 1.0 chỉ để biên dịch, **không phải hệ số đã hiệu chuẩn**. Cân bằng quả cân chuẩn và xác định factor theo thư viện/cell thực tế trước khi dùng số liệu.
 

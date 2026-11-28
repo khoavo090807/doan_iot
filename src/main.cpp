@@ -55,6 +55,9 @@
 #ifndef ALERT_LED_PIN
 #define ALERT_LED_PIN 25
 #endif
+#ifndef ALERT_BUZZER_PIN
+#define ALERT_BUZZER_PIN 26
+#endif
 #ifndef HX711_CALIBRATION_FACTOR
 #ifdef WOKWI_SIMULATION
 #define HX711_CALIBRATION_FACTOR 0.42f
@@ -68,6 +71,9 @@ constexpr uint32_t kTelemetryIntervalMs = 2000;
 constexpr uint32_t kDisplayIntervalMs = 500;
 constexpr uint32_t kReconnectIntervalMs = 5000;
 constexpr uint32_t kWifiRetryIntervalMs = 10000;
+constexpr uint32_t kBuzzerBeepDurationMs = 200;
+constexpr uint32_t kBuzzerPauseDurationMs = 800;
+constexpr unsigned int kBuzzerFrequencyHz = 2000;
 constexpr char kSchemaVersion[] = "1";
 #ifdef WOKWI_SIMULATION
 constexpr char kWokwiTopicPrefix[] = "rack30/wokwi/a6c13d8e/";
@@ -103,6 +109,8 @@ float stockPercent = 0.0f;
 int32_t estimatedQuantity = 0;
 bool sensorValid = false;
 bool lowStockLatched = false;
+bool buzzerAlarmWasActive = false;
+bool buzzerOn = false;
 bool mqttWasConnected = false;
 #ifdef WOKWI_SIMULATION
 bool simulatedLoadReceived = false;
@@ -114,6 +122,7 @@ uint32_t lastDisplayAt = 0;
 uint32_t lastMqttAttemptAt = 0;
 uint32_t lastWifiAttemptAt = 0;
 uint32_t lastWifiLogAt = 0;
+uint32_t lastBuzzerToggleAt = 0;
 
 String topicFor(const char* suffix) {
 #ifdef WOKWI_SIMULATION
@@ -150,6 +159,38 @@ void drawDisplay() {
   }
 
   display.sendBuffer();
+}
+
+void updateBuzzer(uint32_t now) {
+  if (!lowStockLatched) {
+    if (buzzerOn) {
+      noTone(ALERT_BUZZER_PIN);
+      buzzerOn = false;
+    }
+    buzzerAlarmWasActive = false;
+    return;
+  }
+
+  if (!buzzerAlarmWasActive) {
+    tone(ALERT_BUZZER_PIN, kBuzzerFrequencyHz);
+    buzzerOn = true;
+    buzzerAlarmWasActive = true;
+    lastBuzzerToggleAt = now;
+    return;
+  }
+
+  const uint32_t duration = buzzerOn ? kBuzzerBeepDurationMs : kBuzzerPauseDurationMs;
+  if (now - lastBuzzerToggleAt < duration) {
+    return;
+  }
+
+  buzzerOn = !buzzerOn;
+  lastBuzzerToggleAt = now;
+  if (buzzerOn) {
+    tone(ALERT_BUZZER_PIN, kBuzzerFrequencyHz);
+  } else {
+    noTone(ALERT_BUZZER_PIN);
+  }
 }
 
 void publishStatus(bool online) {
@@ -499,6 +540,8 @@ void setup() {
   printCalibrationHelp();
   pinMode(ALERT_LED_PIN, OUTPUT);
   digitalWrite(ALERT_LED_PIN, LOW);
+  pinMode(ALERT_BUZZER_PIN, OUTPUT);
+  digitalWrite(ALERT_BUZZER_PIN, LOW);
 
   Wire.begin(OLED_SDA_PIN, OLED_SCL_PIN);
   display.begin();
@@ -548,6 +591,8 @@ void loop() {
   if (mqttClient.connected()) {
     mqttClient.loop();
   }
+
+  updateBuzzer(now);
 
   if (now - lastSampleAt >= kTelemetryIntervalMs) {
     lastSampleAt = now;

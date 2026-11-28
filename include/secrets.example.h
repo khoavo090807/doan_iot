@@ -18,3 +18,4 @@
 #define OLED_SDA_PIN 21
 #define OLED_SCL_PIN 22
 #define ALERT_LED_PIN 25
+#define ALERT_BUZZER_PIN 26
