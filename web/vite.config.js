@@ -28,7 +28,7 @@ function localSimulationApi() {
           if (req.method === 'GET' && segments.length === 1) {
             if (resource === 'health') return send(200, { ok: true, service: 'local-simulation' })
             if (resource === 'trays') {
-              const trays = Object.values(store.configs).map((config) => ({
+              const trays = Object.values(store.configs).filter((config) => config.active !== false).map((config) => ({
                 ...config,
                 ...(store.trays[config.id] || { id: config.id, online: false, health: 'awaiting_data', isLowStock: false, actuatorLed: 'off' }),
               }))
@@ -51,6 +51,13 @@ function localSimulationApi() {
               store = telemetry.store
             }
             return send(202, { accepted: true, trayId: result.trayId, scenario: input.online === false ? 'device_offline' : result.telemetry.sensorValid ? 'telemetry' : 'sensor_error' })
+          }
+
+          if (req.method === 'PUT' && resource === 'demo' && id === 'rack') {
+            const input = await readBody()
+            const result = inventory.configureDemoRack(store, input.trayCount)
+            store = result.store
+            return send(200, { trayCount: result.trayCount, trays: result.configs.filter((config) => config.active) })
           }
 
           if (req.method === 'PUT' && resource === 'trays' && action === 'config') {

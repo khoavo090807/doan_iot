@@ -1,6 +1,38 @@
 const LOW_STOCK_PERCENT = 15;
 const RECOVERY_PERCENT = 20;
 const DEFAULT_TRAY_ID = 'tray-demo';
+const MAX_DEMO_TRAYS = 10;
+const WOKWI_TOPIC_PREFIX = 'rack30/wokwi/a6c13d8e/';
+
+function demoTrayId(index) {
+  return index === 1 ? DEFAULT_TRAY_ID : `tray-demo-${String(index).padStart(2, '0')}`;
+}
+
+function defaultDemoTrayConfig(index, baseConfig) {
+  return {
+    ...baseConfig,
+    id: demoTrayId(index),
+    name: index === 1 ? baseConfig.name : `Khay linh kiện M3 ${index}`,
+    sku: index === 1 ? baseConfig.sku : `M3-WASHER-${String(index).padStart(2, '0')}`,
+    configVersion: 1,
+    active: index === 1,
+    demoRackIndex: index,
+  };
+}
+
+function updateTrayRuntimeForActivation(store, trayId) {
+  const runtime = store.trays[trayId];
+  if (!runtime) return;
+
+  store.trays[trayId] = {
+    ...runtime,
+    online: false,
+    health: 'offline',
+    sensorValid: false,
+    isLowStock: false,
+    actuatorLed: 'off',
+  };
+}
 
 function calculateInventory({
   grossWeightGrams,
@@ -89,19 +121,49 @@ function createInitialStore() {
         lowThresholdPercent: LOW_STOCK_PERCENT,
         recoveryThresholdPercent: RECOVERY_PERCENT,
         configVersion: 1,
+        active: true,
+        demoRackIndex: 1,
       },
     },
     trays: {},
     orders: [],
     alerts: [],
+    wokwi: { connected: false, lastSeenAt: null },
     nextAlertId: 1,
+    demoTrayCount: 1,
   };
 }
 
 function ensureStore(store) {
-  return store && store.configs && store.trays && Array.isArray(store.orders)
-    ? store
-    : createInitialStore();
+  if (!store || !store.configs || !store.trays || !Array.isArray(store.orders)) {
+    return createInitialStore();
+  }
+  if (!Number.isInteger(store.demoTrayCount)) store.demoTrayCount = 1;
+  if (!store.wokwi) store.wokwi = { connected: false, lastSeenAt: null };
+  return store;
+}
+
+function configureDemoRack(currentStore, requestedCount) {
+  const store = ensureStore(currentStore);
+  const trayCount = Number(requestedCount);
+  if (!Number.isInteger(trayCount) || trayCount < 1 || trayCount > MAX_DEMO_TRAYS) {
+    throw new RangeError(`trayCount must be an integer between 1 and ${MAX_DEMO_TRAYS}`);
+  }
+
+  const baseConfig = store.configs[DEFAULT_TRAY_ID];
+  const configs = [];
+  for (let index = 1; index <= MAX_DEMO_TRAYS; index += 1) {
+    const id = demoTrayId(index);
+    const config = store.configs[id] || defaultDemoTrayConfig(index, baseConfig);
+    config.active = index <= trayCount;
+    config.demoRackIndex = index;
+    store.configs[id] = config;
+    if (!config.active) updateTrayRuntimeForActivation(store, id);
+    configs.push(config);
+  }
+
+  store.demoTrayCount = trayCount;
+  return { store, trayCount, configs };
 }
 
 function appendAlert(store, trayId, type, message, timestamp) {
@@ -127,6 +189,9 @@ function processTelemetry(currentStore, topic, payload, timestamp = new Date().t
 
   const trayId = match[1];
   const config = store.configs[trayId];
+  if (config && config.active === false) {
+    return { store, stateMessage: null, alertMessage: null, restockMessage: null };
+  }
   const previous = store.trays[trayId] || {
     id: trayId,
     online: true,
@@ -148,7 +213,7 @@ function processTelemetry(currentStore, topic, payload, timestamp = new Date().t
     ...previous,
     id: trayId,
     online: true,
-    source: payload.source === 'simulation' ? 'simulation' : 'real',
+    source: payload.source === 'wokwi' ? 'wokwi' : payload.source === 'simulation' ? 'simulation' : 'real',
     updatedAt: timestamp,
     sensorValid,
   };
@@ -241,6 +306,9 @@ function processDeviceStatus(currentStore, topic, payload, timestamp = new Date(
   const next = {
     ...previous,
     online: payload.online,
+    source: payload.source === 'wokwi' || payload.source === 'simulation'
+      ? payload.source
+      : previous.source,
     health: payload.online
       ? previous.sensorValid === false ? 'sensor_error' : previous.health === 'config_error' ? 'config_error' : 'online'
       : 'offline',
@@ -313,7 +381,7 @@ function createSimulationPayload(currentStore, input = {}) {
   const store = ensureStore(currentStore);
   const trayId = input.trayId || DEFAULT_TRAY_ID;
   const config = store.configs[trayId];
-  if (!config) {
+  if (!config || config.active === false) {
     throw new RangeError(`Unknown tray: ${trayId}`);
   }
   if (input.sensorValid === false) {
@@ -344,15 +412,75 @@ function createSimulationPayload(currentStore, input = {}) {
   };
 }
 
+function normalizeWokwiUplink(currentStore, topic, payload, timestamp = new Date().toISOString()) {
+  const store = ensureStore(currentStore);
+  if (!topic || !topic.startsWith(WOKWI_TOPIC_PREFIX)
+    || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new TypeError('Invalid Wokwi MQTT uplink');
+  }
+
+  const suffix = topic.slice(WOKWI_TOPIC_PREFIX.length);
+  if (suffix === 'status') {
+    if (typeof payload.online !== 'boolean') {
+      throw new TypeError('Wokwi status must include a boolean online field');
+    }
+    store.wokwi = { connected: payload.online, lastSeenAt: timestamp };
+    const messages = Object.values(store.configs)
+      .filter((config) => config.active !== false)
+      .map((config) => ({
+        topic: `inventory/${config.id}/status`,
+        payload: { ...payload, trayId: config.id, source: 'wokwi' },
+        qos: 1,
+        retain: true,
+      }));
+    return { store, messages };
+  }
+
+  if (!['telemetry', 'config/ack'].includes(suffix)) {
+    throw new TypeError(`Unsupported Wokwi MQTT topic: ${topic}`);
+  }
+  const trayId = payload.trayId;
+  const config = store.configs[trayId];
+  if (!config || config.active === false) {
+    throw new RangeError(`Unknown or inactive Wokwi tray: ${trayId}`);
+  }
+
+  const isTelemetry = suffix === 'telemetry';
+  if (isTelemetry && typeof payload.sensorValid !== 'boolean') {
+    throw new TypeError('Wokwi telemetry must include a boolean sensorValid field');
+  }
+  if (!isTelemetry && typeof payload.applied !== 'boolean') {
+    throw new TypeError('Wokwi config acknowledgement must include a boolean applied field');
+  }
+
+  store.wokwi = { connected: true, lastSeenAt: timestamp };
+  return {
+    store,
+    messages: [{
+      topic: `inventory/${trayId}/${suffix}`,
+      payload: { ...payload, source: 'wokwi' },
+      qos: 1,
+      retain: false,
+    }],
+  };
+}
+
 function updateTrayConfig(currentStore, trayId, input) {
   const store = ensureStore(currentStore);
-  const previous = store.configs[trayId] || { id: trayId };
+  const demoIndex = Array.from({ length: MAX_DEMO_TRAYS }, (_, index) => index + 1)
+    .find((index) => demoTrayId(index) === trayId);
+  const previous = store.configs[trayId]
+    || (demoIndex ? defaultDemoTrayConfig(demoIndex, store.configs[DEFAULT_TRAY_ID]) : { id: trayId });
   const config = {
     ...previous,
     ...input,
     id: trayId,
+    active: input.active ?? previous.active ?? true,
     configVersion: (Number(previous.configVersion) || 0) + 1,
   };
+  if (typeof config.active !== 'boolean') {
+    throw new TypeError('active must be a boolean');
+  }
   const numericFields = [
     'itemMassGrams',
     'maxCapacityUnits',
@@ -379,6 +507,12 @@ function updateTrayConfig(currentStore, trayId, input) {
     throw new TypeError('Tray name and SKU are required');
   }
   store.configs[trayId] = config;
+  if (previous.active !== config.active) updateTrayRuntimeForActivation(store, trayId);
+  if (config.demoRackIndex || demoIndex) {
+    store.demoTrayCount = Array.from({ length: MAX_DEMO_TRAYS }, (_, index) => (
+      store.configs[demoTrayId(index + 1)]
+    )).filter((item) => item && item.active).length;
+  }
   return { store, config };
 }
 
@@ -409,13 +543,16 @@ module.exports = {
   DEFAULT_TRAY_ID,
   LOW_STOCK_PERCENT,
   RECOVERY_PERCENT,
+  MAX_DEMO_TRAYS,
   createInitialStore,
+  configureDemoRack,
   calculateInventory,
   transitionStockAlert,
   processTelemetry,
   processDeviceStatus,
   processConfigAck,
   createSimulationPayload,
+  normalizeWokwiUplink,
   updateTrayConfig,
   updateOrderStatus,
 };

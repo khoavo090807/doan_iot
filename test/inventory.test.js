@@ -2,8 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   createInitialStore,
+  configureDemoRack,
   calculateInventory,
   createSimulationPayload,
+  normalizeWokwiUplink,
   processDeviceStatus,
   processConfigAck,
   processTelemetry,
@@ -167,6 +169,87 @@ test('validates tray configuration and restock lifecycle', () => {
   assert.equal(result.stateMessage.retain, true);
 });
 
+test('configures up to ten active demo trays and disables trays outside the selected count', () => {
+  let store = createInitialStore();
+  let result = configureDemoRack(store, 10);
+  store = result.store;
+
+  assert.equal(result.trayCount, 10);
+  assert.equal(result.configs.length, 10);
+  assert.equal(result.configs[0].id, 'tray-demo');
+  assert.equal(result.configs[9].id, 'tray-demo-10');
+  assert.equal(result.configs.every((config) => config.active), true);
+
+  result = configureDemoRack(store, 3);
+  assert.equal(result.configs.filter((config) => config.active).length, 3);
+  assert.equal(result.configs[3].active, false);
+  assert.throws(() => createSimulationPayload(store, { trayId: 'tray-demo-04' }), RangeError);
+  assert.throws(() => configureDemoRack(store, 11), RangeError);
+  assert.throws(() => configureDemoRack(store, 0), RangeError);
+});
+
+test('activates and deactivates demo trays independently', () => {
+  let store = createInitialStore();
+  let result = updateTrayConfig(store, 'tray-demo-02', { active: true });
+  store = result.store;
+  assert.equal(result.config.name, 'Khay linh kiện M3 2');
+  assert.equal(result.config.maxCapacityUnits, 200);
+
+  const low = createSimulationPayload(store, { trayId: 'tray-demo-02', stockPercent: 10 });
+  store = processTelemetry(
+    store,
+    `inventory/${low.trayId}/telemetry`,
+    low.telemetry,
+    'tray-2-low',
+  ).store;
+  assert.equal(store.trays['tray-demo-02'].isLowStock, true);
+
+  result = updateTrayConfig(store, 'tray-demo-02', { active: false });
+  store = result.store;
+  assert.equal(result.config.active, false);
+  assert.equal(store.trays['tray-demo-02'].isLowStock, false);
+  assert.equal(store.trays['tray-demo-02'].actuatorLed, 'off');
+  assert.equal(store.trays['tray-demo-02'].stockPercent, 10);
+
+  result = updateTrayConfig(store, 'tray-demo-03', { active: true });
+  store = result.store;
+  assert.equal(store.configs['tray-demo'].active, true);
+  assert.equal(store.configs['tray-demo-02'].active, false);
+  assert.equal(store.configs['tray-demo-03'].active, true);
+  assert.equal(store.demoTrayCount, 2);
+  assert.throws(
+    () => createSimulationPayload(store, { trayId: 'tray-demo-02' }),
+    RangeError,
+  );
+  assert.throws(
+    () => updateTrayConfig(store, 'tray-demo-03', { active: 'false' }),
+    TypeError,
+  );
+});
+
+test('processes telemetry and low-stock alerts independently for each active tray', () => {
+  const { store } = configureDemoRack(createInitialStore(), 2);
+  const low = createSimulationPayload(store, { trayId: 'tray-demo-02', stockPercent: 10 });
+  const result = processTelemetry(
+    store,
+    `inventory/${low.trayId}/telemetry`,
+    low.telemetry,
+    'tray-2-low',
+  );
+
+  assert.equal(result.store.trays['tray-demo-02'].quantity, 20);
+  assert.equal(result.store.trays['tray-demo-02'].isLowStock, true);
+  assert.equal(result.alertMessage.payload.trayId, 'tray-demo-02');
+  assert.equal(result.store.trays['tray-demo'], undefined);
+  const inactive = processTelemetry(
+    result.store,
+    'inventory/tray-demo-03/telemetry',
+    low.telemetry,
+  );
+  assert.equal(inactive.stateMessage, null);
+  assert.equal(inactive.store.trays['tray-demo-03'], undefined);
+});
+
 test('reports out-of-range measurements and rejected configuration acknowledgements', () => {
   let store = createInitialStore();
   let result = processTelemetry(store, 'inventory/tray-demo/telemetry', {
@@ -192,4 +275,40 @@ test('reports out-of-range measurements and rejected configuration acknowledgeme
   assert.equal(result.alertMessage, null);
   assert.equal(result.store.trays['tray-demo'].lastConfigAck.applied, true);
   assert.equal(result.store.trays['tray-demo'].health, 'sensor_error');
+});
+
+test('normalizes Wokwi telemetry and fans device status out to active trays', () => {
+  let store = configureDemoRack(createInitialStore(), 3).store;
+  let result = normalizeWokwiUplink(store, 'rack30/wokwi/a6c13d8e/telemetry', {
+    trayId: 'tray-demo-02',
+    sensorValid: true,
+    grossWeightGrams: 600,
+  }, 't1');
+  assert.equal(result.messages[0].topic, 'inventory/tray-demo-02/telemetry');
+  assert.equal(result.messages[0].payload.source, 'wokwi');
+  assert.equal(result.store.wokwi.connected, true);
+
+  const telemetry = processTelemetry(result.store, result.messages[0].topic, result.messages[0].payload, 't1');
+  assert.equal(telemetry.store.trays['tray-demo-02'].source, 'wokwi');
+
+  result = normalizeWokwiUplink(telemetry.store, 'rack30/wokwi/a6c13d8e/status', {
+    online: false,
+    activeTrayCount: 3,
+  }, 't2');
+  assert.equal(result.messages.length, 3);
+  assert.equal(result.messages[1].payload.source, 'wokwi');
+  assert.equal(result.store.wokwi.connected, false);
+  assert.equal(result.store.wokwi.lastSeenAt, 't2');
+});
+
+test('rejects Wokwi uplinks for inactive trays and invalid status payloads', () => {
+  const store = configureDemoRack(createInitialStore(), 2).store;
+  assert.throws(() => normalizeWokwiUplink(store, 'rack30/wokwi/a6c13d8e/telemetry', {
+    trayId: 'tray-demo-03',
+    sensorValid: true,
+    grossWeightGrams: 500,
+  }), /Unknown or inactive Wokwi tray/);
+  assert.throws(() => normalizeWokwiUplink(store, 'rack30/wokwi/a6c13d8e/status', {
+    online: 'yes',
+  }), /boolean online field/);
 });

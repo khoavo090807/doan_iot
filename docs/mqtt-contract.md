@@ -6,14 +6,19 @@ Tất cả payload application là JSON UTF-8, có `schema: "1"`, `deviceId`, `s
 
 | Direction | Topic | Retain | Payload trọng yếu |
 |---|---|---:|---|
-| Device → Node-RED | `inventory/<tray_id>/telemetry` | No | `schema`, `deviceId`, `source`, `sensorValid`, `grossWeightGrams`, `netWeightGrams`, `quantity`, `stockPercent`, `health`, `actuatorLed`, `timestamp`, `uptimeMs` |
-| Device → Node-RED | `inventory/<tray_id>/status` | Yes (LWT/offline, online) | `schema`, `deviceId`, `online`, `source`, `uptimeMs` |
-| Node-RED → Device | `inventory/<tray_id>/config/set` | Yes | `schema`, `id`, `name`, `sku`, `itemMassGrams`, `maxCapacityUnits`, `tareWeightGrams`, `lowThresholdPercent`, `recoveryThresholdPercent`, `configVersion` |
-| Device → Node-RED | `inventory/<tray_id>/config/ack` | No | `schema`, `deviceId`, `configVersion`, `applied`, `message`, `timestampMs` |
+| Device → Node-RED | `inventory/<tray_id>/telemetry` | No | `schema`, `deviceId`, `trayId`, `source`, `sensorValid`, `grossWeightGrams`, `netWeightGrams`, `quantity`, `stockPercent`, `health`, `actuatorLed`, `timestamp`, `uptimeMs` |
+| Device → Node-RED | `inventory/<tray_id>/status` | Yes (LWT/offline, online) | `schema`, `deviceId`, `activeTrayCount`, `online`, `source`, `uptimeMs` |
+| Node-RED → Device | `inventory/<tray_id>/config/set` | Yes | `schema`, `id`, `name`, `sku`, `itemMassGrams`, `maxCapacityUnits`, `tareWeightGrams`, `lowThresholdPercent`, `recoveryThresholdPercent`, `configVersion`, optional `active` |
+| Device → Node-RED | `inventory/<tray_id>/config/ack` | No | `schema`, `deviceId`, `trayId`, `configVersion`, `applied`, `message`, `timestampMs` |
 | Node-RED → subscribers | `inventory/<tray_id>/state` | Yes | Normalized configuration + latest sensor/state: `quantity`, `stockPercent`, `netWeightGrams`, `online`, `health`, `isLowStock`, `actuatorLed`, optional `lastConfigAck`, `updatedAt` |
 | Node-RED → subscribers | `inventory/<tray_id>/alert` | No | `id`, `trayId`, `type`, `message`, `createdAt`, `acknowledged` |
 | Node-RED → subscribers | `inventory/<tray_id>/restock` | No | `id`, `trayId`, `sku`, `quantityToOrder`, `status`, `createdAt` |
 | Node-RED → subscribers | `inventory/<tray_id>/restock/state` | Yes | Latest restock request `id`, `trayId`, `sku`, `quantityToOrder`, `status`, timestamps; updated after lifecycle changes |
+| Web/Node-RED → Wokwi | `rack30/wokwi/a6c13d8e/load` | No | `trayId`, `sensorValid`, `grossWeightGrams` |
+| Node-RED → Wokwi | `rack30/wokwi/a6c13d8e/config/<tray_id>/set` | Yes | Per-tray configuration |
+| Wokwi → Node-RED bridge | `rack30/wokwi/a6c13d8e/telemetry` | No | Per-tray telemetry with `trayId`; normalized to `inventory/<tray_id>/telemetry` |
+| Wokwi → Node-RED bridge | `rack30/wokwi/a6c13d8e/status` | Yes (including LWT) | Device `online` state; fanned out to active inventory trays |
+| Wokwi → Node-RED bridge | `rack30/wokwi/a6c13d8e/config/ack` | No | Per-tray config acknowledgement; normalized to `inventory/<tray_id>/config/ack` |
 
 ## Rules and state
 
@@ -23,6 +28,8 @@ Tất cả payload application là JSON UTF-8, có `schema: "1"`, `deviceId`, `s
 - Config rejection (`applied: false`) creates `config_error`; a positive ACK updates `lastConfigAck` in normalized tray state.
 - Downlink `configVersion` is a monotonically increasing integer (not a millisecond timestamp) so it fits the ESP32 unsigned 32-bit field.
 - `source=simulation` marks generated measurements; it must never be presented as a physical sensor reading.
+- Wokwi uplinks use `source=wokwi` after normalization. `/api/health` reports the simulator as connected only while a Wokwi uplink has been received within the last 15 seconds.
+- Demo rack accepts 1–10 active tray configurations. Inactive tray configs are retained and excluded from API listing and simulation input. The Wokwi-only bridge uses a distinct retained topic per tray (`rack30/wokwi/a6c13d8e/config/<tray_id>/set`) so configurations do not overwrite each other; load commands include `trayId`.
 
 ## Example
 
@@ -30,6 +37,7 @@ Tất cả payload application là JSON UTF-8, có `schema: "1"`, `deviceId`, `s
 {
   "schema": "1",
   "deviceId": "tray-demo",
+  "trayId": "tray-demo-02",
   "source": "simulation",
   "sensorValid": true,
   "grossWeightGrams": 400,

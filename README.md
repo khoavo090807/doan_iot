@@ -13,7 +13,9 @@ Nguyên mẫu giám sát tồn kho linh kiện theo khối lượng. ESP32 đọ
 - Firmware đang mặc định cấu hình cho ESP32 DevKit (`esp32dev`) với pin mẫu; phải hiệu chuẩn/chỉnh đúng board trước khi nạp.
 - Firmware có lệnh Serial `tare`, `calibrate <grams>`, `read`, `help`; hướng dẫn đấu dây/hiệu chuẩn ở [docs/hardware-setup.md](docs/hardware-setup.md).
 - Có Wokwi diagram + firmware profile riêng để quan sát ESP32/HX711/OLED/LED/còi không cần phần cứng; xem [docs/wokwi-simulation.md](docs/wokwi-simulation.md).
-- Kiểm tra phần mềm gần nhất: 9/9 unit tests, React lint/build và `pio run` cho `esp32dev` đều pass.
+- Wokwi/web demo hỗ trợ cấu hình 1–10 khay, một HX711 mô phỏng cho mỗi khay; dashboard báo tồn từng khay, OLED luân phiên trang tổng quan/chi tiết, NeoPixel riêng tại từng khay nhấp nháy đỏ khi khay đó dưới ngưỡng; còi vẫn là cảnh báo chung. Profile phần cứng hiện vẫn dùng một HX711 và một LED chung.
+- Web có trang riêng **Kệ 10 khay**: hiển thị mô hình kệ 5 tầng × 2 khay, thanh chỉnh tồn và nút bật/tắt riêng cho từng khay. Các khay hoạt động độc lập; khay tắt không lấy mẫu, không tính tồn kho/cảnh báo và đèn riêng của khay sẽ tắt. Nút cấu hình nhanh vẫn có thể bật đủ 10 khay lên Wokwi.
+- Kiểm tra phần mềm gần nhất: 13/13 unit tests, React lint/build và `pio run` cho cả `esp32dev` lẫn `esp32dev_wokwi` đều pass.
 - Docker stack đã chạy E2E: Mosquitto healthy, Node-RED healthy và Home Assistant MQTT integration connected.
 
 ## Chạy giao diện mô phỏng cục bộ
@@ -36,7 +38,7 @@ Wokwi Simulator extension (`wokwi.wokwi-vscode`) mô phỏng ESP32 DevKit, HX711
 & 'C:\Users\as\AppData\Local\Programs\Python\Python314\Scripts\pio.exe' run -e esp32dev_wokwi
 ```
 
-Trong VS Code nhấn `Ctrl+Shift+P` → chạy **Wokwi: Start Simulator**. Wokwi profile nhận tải từ tab **Mô phỏng mạch** qua HiveMQ topic riêng; khởi động lại simulator sau khi build profile mới. Có thể chỉnh trực tiếp thuộc tính HX711 `load` để thử: `0.070` kg xấp xỉ 14%, `0.100` kg xấp xỉ 20%. Bridge dùng broker public, chỉ gửi dữ liệu mô phỏng. Chi tiết: [docs/wokwi-simulation.md](docs/wokwi-simulation.md).
+Trong VS Code nhấn `Ctrl+Shift+P` → chạy **Wokwi: Start Simulator**. Wokwi profile nhận tải từng khay từ tab **Mô phỏng mạch** qua HiveMQ topic riêng; chọn số khay từ 1–10 trong web để cấu hình số cảm biến đang hoạt động. Khởi động lại simulator sau khi build profile mới. Có thể chỉnh trực tiếp thuộc tính HX711 `load` để thử. Bridge dùng broker public, chỉ gửi dữ liệu mô phỏng. Chi tiết: [docs/wokwi-simulation.md](docs/wokwi-simulation.md).
 
 Để build giao diện production:
 
@@ -78,6 +80,7 @@ Dịch vụ Compose chỉ bind các cổng host vào `127.0.0.1`; cấu hình Mo
 
 - `GET /api/health`, `GET /api/trays`, `GET /api/alerts`, `GET /api/orders`
 - `PUT /api/trays/:trayId/config`: tạo/cập nhật cấu hình và phát MQTT downlink giữ lại
+- `PUT /api/demo/rack`: cấu hình số khay Wokwi đang hoạt động (1–10) và phát config retained riêng cho từng khay
 - `POST /api/simulation`: gửi sự kiện mô phỏng vào MQTT trong Node-RED; payload hỗ trợ `trayId`, `stockPercent`, `sensorValid`, `online`
 - `PATCH /api/orders/:orderId`: đổi trạng thái `pending`, `acknowledged`, `fulfilled`, `cancelled`
 

@@ -2,6 +2,8 @@
 
 > Wiring dưới đây là phương án mẫu cho ESP32 DevKit V1/classic ESP32, HX711, loadcell 4 dây và OLED SSD1306 I2C 128x64. Chưa có board/cảm biến thật trong workspace, vì vậy phải đối chiếu nhãn module/datasheet và xác nhận pin trước khi cấp nguồn.
 
+Profile phần cứng hiện tại chỉ hỗ trợ một HX711. Mạch 10 HX711 và pinout bổ sung trong hướng dẫn Wokwi phục vụ demo mô phỏng; không áp dụng pinout đó cho phần cứng thật nếu chưa thiết kế nguồn, kiểm tra chân strapping/khởi động ESP32 và xác minh từng kênh.
+
 ## Đấu dây mẫu
 
 Tắt nguồn trước khi nối. Tất cả module dùng chung GND. ESP32 GPIO không chịu được logic 5 V.
